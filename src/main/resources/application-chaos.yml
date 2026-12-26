@@ -1,0 +1,12 @@
+# Unpredictable providers: run with --spring.profiles.active=chaos
+simulated:
+  providers:
+    airline-a:
+      jitter: 300ms
+      partial-rate: 0.5
+    airline-b:
+      jitter: 500ms
+      failure-rate: 0.4
+    airline-c:
+      jitter: 800ms
+      empty-rate: 0.3

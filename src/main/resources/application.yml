@@ -1,0 +1,32 @@
+server:
+  port: 8080
+
+aggregator:
+  # Threads for provider calls. Each request needs one per provider, so 12 serves 4 requests at once;
+  # up to 24 more calls queue, and beyond that they are reported as REJECTED.
+  pool-size: 12
+  queue-capacity: 24
+  providers:
+    - name: AirlineA
+      url: http://localhost:${server.port}/providers/airline-a
+    - name: AirlineB
+      url: http://localhost:${server.port}/providers/airline-b
+    - name: AirlineC
+      url: http://localhost:${server.port}/providers/airline-c
+
+# How the fake providers behave. Also available: jitter, failure-rate, empty-rate, partial-rate.
+simulated:
+  providers:
+    airline-a:
+      latency: 200ms
+      base-price: 320.00
+    airline-b:
+      latency: 500ms
+      base-price: 275.00
+    airline-c:
+      latency: 900ms
+      base-price: 298.00
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%-31thread] %logger{0} - %msg%n"

@@ -1,0 +1,694 @@
+{
+  "meta": {
+    "displayName": "Scatter-Gather Quote Aggregator",
+    "version": "1.0.0",
+    "description": "Learning demo: ask three flight providers at once, wait up to a deadline, merge what arrived.",
+    "generatedAt": "2026-12-26",
+    "techStack": {
+      "language": "Java 21",
+      "framework": "Spring Boot 3.5.16",
+      "concurrency": "CompletableFuture + bounded thread pool",
+      "build": "Maven wrapper"
+    }
+  },
+  "prerequisites": {
+    "description": "Software runtimes, system dependencies, and step-by-step initialization commands required to run the project.",
+    "tools": [
+      {
+        "name": "Java OpenJDK / JDK",
+        "version": ">= 21",
+        "required": true,
+        "category": "runtime",
+        "description": "Java SE Development Kit required for Spring Boot backend compilation and execution."
+      },
+      {
+        "name": "Maven (wrapper included)",
+        "version": "./mvnw",
+        "required": true,
+        "category": "build",
+        "description": "Build tool declared in pom.xml."
+      }
+    ],
+    "setupSteps": [
+      {
+        "step": 1,
+        "title": "Build and test",
+        "command": "./mvnw clean verify",
+        "description": "Compile and run all tests. On Windows use .\\mvnw.cmd."
+      },
+      {
+        "step": 2,
+        "title": "Start the app",
+        "command": "./mvnw spring-boot:run",
+        "description": "Starts the aggregator and the simulated providers together on port 8080."
+      },
+      {
+        "step": 3,
+        "title": "Request quotes",
+        "command": "curl \"http://localhost:8080/api/quotes?origin=CAI&destination=DXB&timeoutMs=1200\"",
+        "description": "Use timeoutMs=700 to lose one provider and timeoutMs=50 to lose all three."
+      },
+      {
+        "step": 4,
+        "title": "Optional: unpredictable providers",
+        "command": "./mvnw spring-boot:run -Dspring-boot.run.profiles=chaos",
+        "description": "Random delays, failures, empty replies and quotes with no price."
+      }
+    ]
+  },
+  "workspaces": [
+    {
+      "id": "app",
+      "name": "scatter-gather-demo",
+      "type": "backend",
+      "description": "Single Spring Boot app holding both the aggregator and the simulated providers",
+      "port": 8080,
+      "entrypoint": "src/main/java/com/example/scattergather/ScatterGatherApplication.java"
+    }
+  ],
+  "infrastructure": [],
+  "dockerDiagram": {
+    "description": "",
+    "nodes": [],
+    "edges": []
+  },
+  "systemArchitectureDiagram": {
+    "description": "One app, two packages. The aggregator reaches the simulated providers only over HTTP.",
+    "subgraphs": [
+      {
+        "id": "client_layer",
+        "label": "Client",
+        "nodes": [
+          {
+            "id": "client",
+            "label": "curl or browser",
+            "type": "app"
+          }
+        ]
+      },
+      {
+        "id": "aggregator_layer",
+        "label": "aggregator package",
+        "nodes": [
+          {
+            "id": "controller",
+            "label": "QuoteController",
+            "type": "app"
+          },
+          {
+            "id": "service",
+            "label": "ScatterGatherService",
+            "type": "app"
+          },
+          {
+            "id": "pool",
+            "label": "scatterPool - 12 threads, queue 24",
+            "type": "app"
+          },
+          {
+            "id": "http",
+            "label": "HttpQuoteProvider x3",
+            "type": "app"
+          }
+        ]
+      },
+      {
+        "id": "provider_layer",
+        "label": "providers package - simulated",
+        "nodes": [
+          {
+            "id": "airline_a",
+            "label": "AirlineA 200 ms",
+            "type": "app"
+          },
+          {
+            "id": "airline_b",
+            "label": "AirlineB 500 ms",
+            "type": "app"
+          },
+          {
+            "id": "airline_c",
+            "label": "AirlineC 900 ms",
+            "type": "app"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "client",
+        "to": "controller",
+        "label": "GET /api/quotes"
+      },
+      {
+        "from": "controller",
+        "to": "service",
+        "label": "deadline"
+      },
+      {
+        "from": "service",
+        "to": "pool",
+        "label": "scatter - supplyAsync"
+      },
+      {
+        "from": "pool",
+        "to": "http",
+        "label": "remaining time"
+      },
+      {
+        "from": "http",
+        "to": "airline_a",
+        "label": "HTTP"
+      },
+      {
+        "from": "http",
+        "to": "airline_b",
+        "label": "HTTP"
+      },
+      {
+        "from": "http",
+        "to": "airline_c",
+        "label": "HTTP"
+      },
+      {
+        "from": "http",
+        "to": "service",
+        "label": "gather - reply or failure"
+      }
+    ]
+  },
+  "swaggerSchemas": {
+    "matchStatus": "Verified Parity (3/3 Endpoints)",
+    "openapi": "3.0.0",
+    "servedAt": "not detected (add springdoc-openapi)",
+    "swaggerUi": null,
+    "securityScheme": "none",
+    "servers": [
+      {
+        "url": "http://localhost:8080",
+        "description": "Local"
+      }
+    ],
+    "schemas": [
+      {
+        "name": "AggregatedQuotes",
+        "description": "Response of GET /api/quotes",
+        "fields": [
+          {
+            "name": "quotes",
+            "type": "array",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Quote"
+              }
+            }
+          },
+          {
+            "name": "respondedProviders",
+            "type": "array",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "timedOutOrFailedProviders",
+            "type": "array",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ProviderFailure"
+              }
+            }
+          },
+          {
+            "name": "elapsedMs",
+            "type": "integer",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Quote",
+        "description": "One flight offer",
+        "fields": [
+          {
+            "name": "provider",
+            "type": "string",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "flightNumber",
+            "type": "string",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "origin",
+            "type": "string",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "destination",
+            "type": "string",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "price",
+            "type": "number",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "currency",
+            "type": "string",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      {
+        "name": "ProviderFailure",
+        "description": "Why a provider is missing",
+        "fields": [
+          {
+            "name": "provider",
+            "type": "string",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "TIMEOUT",
+                "ERROR",
+                "REJECTED"
+              ]
+            }
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      {
+        "name": "ComparisonResult",
+        "description": "Response of GET /api/quotes/compare-sequential",
+        "fields": [
+          {
+            "name": "sequential",
+            "type": "object",
+            "schema": {
+              "$ref": "#/components/schemas/AggregatedQuotes"
+            }
+          },
+          {
+            "name": "scatterGather",
+            "type": "object",
+            "schema": {
+              "$ref": "#/components/schemas/AggregatedQuotes"
+            }
+          },
+          {
+            "name": "speedup",
+            "type": "number",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ]
+      },
+      {
+        "name": "FlightQuote",
+        "description": "What a simulated airline sends. price may be null.",
+        "fields": [
+          {
+            "name": "flightNumber",
+            "type": "string",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "price",
+            "type": "number",
+            "schema": {
+              "type": "number",
+              "nullable": true
+            }
+          },
+          {
+            "name": "currency",
+            "type": "string",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": "quote",
+      "name": "Aggregator",
+      "basePath": "/api/quotes",
+      "description": "Scatter-Gather core: fans out to the providers, bounds the wait, merges the replies.",
+      "color": "#6366f1",
+      "icon": "\ud83d\udcc1",
+      "files": [
+        "src/main/java/com/example/scattergather/aggregator/QuoteController.java",
+        "src/main/java/com/example/scattergather/aggregator/ScatterGatherService.java",
+        "src/main/java/com/example/scattergather/aggregator/QuoteProvider.java",
+        "src/main/java/com/example/scattergather/aggregator/HttpQuoteProvider.java",
+        "src/main/java/com/example/scattergather/aggregator/AggregatorConfig.java",
+        "src/main/java/com/example/scattergather/aggregator/AggregatorProperties.java",
+        "src/main/java/com/example/scattergather/aggregator/Quote.java",
+        "src/main/java/com/example/scattergather/aggregator/AggregatedQuotes.java",
+        "src/main/java/com/example/scattergather/aggregator/ProviderFailure.java",
+        "src/main/java/com/example/scattergather/aggregator/ComparisonResult.java"
+      ],
+      "permissions": [],
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/",
+          "auth": false,
+          "permission": null,
+          "description": "Ask all providers in parallel and return whatever arrived before the deadline, sorted by price. Still 200 with empty quotes when every provider fails.",
+          "handler": "QuoteController.quotes",
+          "parameters": [
+            {
+              "name": "origin",
+              "in": "query",
+              "required": true,
+              "description": "Origin airport, 3 letters",
+              "example": "CAI",
+              "schema": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{3}$"
+              }
+            },
+            {
+              "name": "destination",
+              "in": "query",
+              "required": true,
+              "description": "Destination airport, 3 letters",
+              "example": "DXB",
+              "schema": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{3}$"
+              }
+            },
+            {
+              "name": "timeoutMs",
+              "in": "query",
+              "required": false,
+              "description": "Longest wait in ms. Try 700 to lose one provider, 50 to lose all three.",
+              "example": 1200,
+              "schema": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000,
+                "default": 1200
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Quotes that arrived in time",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AggregatedQuotes"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid or missing parameter"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/compare-sequential",
+          "auth": false,
+          "permission": null,
+          "description": "Run the same calls sequentially, then in parallel, and report both results and the speedup. In the sequential run timeoutMs applies to each call.",
+          "handler": "QuoteController.compare",
+          "parameters": [
+            {
+              "name": "origin",
+              "in": "query",
+              "required": true,
+              "description": "Origin airport, 3 letters",
+              "example": "CAI",
+              "schema": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{3}$"
+              }
+            },
+            {
+              "name": "destination",
+              "in": "query",
+              "required": true,
+              "description": "Destination airport, 3 letters",
+              "example": "DXB",
+              "schema": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{3}$"
+              }
+            },
+            {
+              "name": "timeoutMs",
+              "in": "query",
+              "required": false,
+              "description": "Longest wait in ms. Try 700 to lose one provider, 50 to lose all three.",
+              "example": 1200,
+              "schema": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000,
+                "default": 1200
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Both results",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ComparisonResult"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid or missing parameter"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "provider",
+      "name": "Simulated Providers",
+      "basePath": "/",
+      "description": "Stands in for three airline systems. Shares no code with the aggregator.",
+      "color": "#f59e0b",
+      "icon": "\ud83d\udcc1",
+      "files": [
+        "src/main/java/com/example/scattergather/providers/ProviderController.java",
+        "src/main/java/com/example/scattergather/providers/ProviderProperties.java"
+      ],
+      "permissions": [],
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/providers/{id}/quotes",
+          "auth": false,
+          "permission": null,
+          "description": "Simulated airline with configurable latency, failures, empty and partial replies.",
+          "handler": "ProviderController.quotes",
+          "parameters": [
+            {
+              "name": "id",
+              "in": "path",
+              "required": true,
+              "description": "Which airline",
+              "example": "airline-a",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "airline-a",
+                  "airline-b",
+                  "airline-c"
+                ]
+              }
+            },
+            {
+              "name": "origin",
+              "in": "query",
+              "required": true,
+              "description": "Origin airport",
+              "example": "CAI",
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "destination",
+              "in": "query",
+              "required": true,
+              "description": "Destination airport",
+              "example": "DXB",
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Quotes from this airline",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/FlightQuote"
+                    }
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid or missing parameter"
+            },
+            "404": {
+              "description": "Unknown airline"
+            },
+            "500": {
+              "description": "Simulated failure"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "systemEndpoints": [],
+  "coreLayer": {
+    "security": [],
+    "middleware": [],
+    "services": [
+      {
+        "name": "ScatterGatherService",
+        "file": "src/main/java/com/example/scattergather/aggregator/ScatterGatherService.java",
+        "description": "Scatter, bound the wait, gather. Also runs the sequential version for comparison.",
+        "exports": [
+          "scatterGather",
+          "sequential"
+        ]
+      },
+      {
+        "name": "HttpQuoteProvider",
+        "file": "src/main/java/com/example/scattergather/aggregator/HttpQuoteProvider.java",
+        "description": "Calls one provider over HTTP and gives up when the remaining time runs out.",
+        "exports": [
+          "name",
+          "fetch"
+        ]
+      },
+      {
+        "name": "AggregatorConfig",
+        "file": "src/main/java/com/example/scattergather/aggregator/AggregatorConfig.java",
+        "description": "Creates the dedicated bounded thread pool and one HttpQuoteProvider per configured URL.",
+        "exports": [
+          "scatterPool",
+          "quoteProviders"
+        ]
+      }
+    ]
+  },
+  "dataFlow": {
+    "requestPipeline": [
+      {
+        "step": "QuoteController validates the parameters",
+        "detail": "Bad airport codes or timeoutMs outside 1-10000 return 400.",
+        "coreRef": "services"
+      },
+      {
+        "step": "SCATTER: one supplyAsync per provider on scatterPool",
+        "detail": "All calls start before any is awaited. If the pool and its queue are full, that provider is REJECTED.",
+        "coreRef": "services"
+      },
+      {
+        "step": "BOUND: orTimeout ends the waiting at the deadline",
+        "detail": "It does not stop the worker thread, so the HTTP call also gets the remaining time as its own timeout.",
+        "coreRef": "services"
+      },
+      {
+        "step": "handle() turns every outcome into a value",
+        "detail": "Replies, timeouts and errors all become a ProviderResult, so one failure cannot sink the others.",
+        "coreRef": "services"
+      },
+      {
+        "step": "GATHER: allOf(...).join(), then merge",
+        "detail": "Quotes with no price are dropped; the rest are sorted by price.",
+        "coreRef": "services"
+      },
+      {
+        "step": "JSON response with metadata",
+        "detail": "quotes, respondedProviders, timedOutOrFailedProviders, elapsedMs.",
+        "coreRef": "services"
+      }
+    ],
+    "errorPipeline": [
+      "Provider misses the deadline: listed as TIMEOUT, response is still 200",
+      "Provider returns an HTTP error or is unreachable: listed as ERROR, response is still 200",
+      "Thread pool and queue are full: listed as REJECTED, response is still 200",
+      "Invalid request parameters: 400 from Spring validation, no provider is called"
+    ],
+    "tenantIsolation": "Not applicable: no users, no stored data. Requests share only the thread pool and HTTP client."
+  },
+  "permissions": {
+    "description": "The app has no authentication. Every endpoint is public.",
+    "catalog": [],
+    "details": []
+  },
+  "sqlQueries": [],
+  "messaging": {
+    "listeners": [],
+    "producers": []
+  },
+  "mlModels": {
+    "description": "",
+    "models": [],
+    "artifacts": [],
+    "datasets": [],
+    "pipelines": []
+  }
+}
